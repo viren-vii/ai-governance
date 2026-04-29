@@ -16,6 +16,7 @@ declare global {
       stop: () => Promise<{ ok: boolean }>;
       status: () => Promise<{ running: boolean; port: number }>;
       onRequest: (cb: (req: CapturedRequest) => void) => () => void;
+      setDomains: (domains: string[]) => Promise<void>;
     };
   }
 }

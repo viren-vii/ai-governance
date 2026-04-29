@@ -2,15 +2,22 @@ import React, { useEffect, useState } from "react";
 import type { CapturedRequest } from "./types";
 
 const MAX = 500;
+const STORAGE_KEY = 'ai-governance:domain-filters';
+const DOMAIN_RE = /^(\*\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$/;
 
 export function App() {
   const [running, setRunning] = useState(false);
   const [requests, setRequests] = useState<CapturedRequest[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [domains, setDomains] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]'); }
+    catch { return []; }
+  });
 
   useEffect(() => {
     window.api.status().then((s) => setRunning(s.running));
+    window.api.setDomains(domains); // sync persisted filters to main on startup
     const off = window.api.onRequest((req) => {
       setRequests((prev) => {
         const next = [req, ...prev];
@@ -40,10 +47,18 @@ export function App() {
     }
   };
 
+  const updateDomains = (next: string[]) => {
+    setDomains(next);
+    setRequests([]); // clear stale requests when filter changes
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.api.setDomains(next);
+  };
+
   const selected = requests.find((r) => r.id === selectedId) || null;
 
   return (
     <div style={S.root}>
+      <DomainFilter domains={domains} onChange={updateDomains} />
       <div style={S.bar}>
         <button onClick={onStart} disabled={running}>Start</button>
         <button onClick={onStop} disabled={!running}>Stop</button>
@@ -83,6 +98,60 @@ export function App() {
         <div style={S.detail}>
           {selected ? <Detail req={selected} /> : <Empty />}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function DomainFilter({ domains, onChange }: { domains: string[]; onChange: (d: string[]) => void }) {
+  const [input, setInput] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const add = () => {
+    const val = input.trim().toLowerCase();
+    if (!val) return;
+    if (!DOMAIN_RE.test(val)) {
+      setError('Invalid domain. Use format: example.com or *.example.com');
+      return;
+    }
+    if (domains.includes(val)) { // deduplicate
+      setError(null);
+      setInput('');
+      return;
+    }
+    setError(null);
+    setInput('');
+    onChange([...domains, val]);
+  };
+
+  const remove = (d: string) => onChange(domains.filter((x) => x !== d));
+
+  const onKey = (e: React.KeyboardEvent) => { if (e.key === 'Enter') add(); };
+
+  return (
+    <div style={S.filterBar}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 11, color: '#555' }}>Domain filters:</strong>
+        {domains.map((d) => (
+          <span key={d} style={S.chip}>
+            {d}
+            <button onClick={() => remove(d)} style={S.chipRemove}>×</button>
+          </span>
+        ))}
+        {domains.length === 0 && (
+          <span style={{ color: '#888', fontStyle: 'italic' }}>none — intercepting all domains</span>
+        )}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+        <input
+          value={input}
+          onChange={(e) => { setInput(e.target.value); setError(null); }}
+          onKeyDown={onKey}
+          placeholder="e.g. api.example.com or *.example.com"
+          style={{ fontFamily: 'inherit', fontSize: 12, padding: '2px 6px', width: 260 }}
+        />
+        <button onClick={add}>Add</button>
+        {error && <span style={{ color: '#c00' }}>{error}</span>}
       </div>
     </div>
   );
@@ -168,5 +237,27 @@ const S: Record<string, React.CSSProperties> = {
     wordBreak: "break-all",
     maxHeight: "40vh",
     overflow: "auto",
+  },
+  filterBar: {
+    padding: '6px 8px',
+    borderBottom: '1px solid #ddd',
+    background: '#fafafa',
+  },
+  chip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    background: '#e0eaff',
+    borderRadius: 3,
+    padding: '1px 6px',
+    gap: 4,
+  },
+  chipRemove: {
+    background: 'none',
+    border: 'none',
+    cursor: 'pointer',
+    padding: 0,
+    fontSize: 14,
+    lineHeight: 1,
+    color: '#555',
   },
 };
