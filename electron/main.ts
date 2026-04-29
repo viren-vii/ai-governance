@@ -12,6 +12,20 @@ import {
 
 let win: BrowserWindow | null = null;
 const controller = new ProxyController();
+let domainFilters: string[] = [];
+
+function matchesDomainFilter(host: string, filters: string[]): boolean {
+  if (filters.length === 0) return true; // empty = intercept all
+  const lHost = host.toLowerCase().split(':')[0];
+  return filters.some((f) => {
+    const lf = f.toLowerCase();
+    if (lf.startsWith('*.')) {
+      const suffix = lf.slice(1); // '.example.com'
+      return lHost === lf.slice(2) || lHost.endsWith(suffix);
+    }
+    return lHost === lf;
+  });
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -32,6 +46,7 @@ function createWindow() {
   }
 
   controller.on("request", (req) => {
+    if (!matchesDomainFilter(req.host, domainFilters)) return;
     win?.webContents.send("proxy:request", req);
   });
 }
@@ -77,3 +92,7 @@ ipcMain.handle("proxy:status", async () => ({
   running: controller.running,
   port: controller.port,
 }));
+
+ipcMain.handle("proxy:setDomains", (_event, domains: string[]) => {
+  domainFilters = domains;
+});

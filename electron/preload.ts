@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.on("proxy:request", listener);
     return () => ipcRenderer.removeListener("proxy:request", listener);
   },
+  setDomains: (domains: string[]) => ipcRenderer.invoke("proxy:setDomains", domains),
 });
